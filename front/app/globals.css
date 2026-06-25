@@ -1,26 +1,52 @@
 @import "tailwindcss";
 
+/* ── Healthcare Design Tokens ─────────────────────────────────────────────── */
+@theme {
+  --color-brand:       #0D7C8F;
+  --color-brand-dark:  #0A6478;
+  --color-brand-light: #E0F4F7;
+  --color-brand-mid:   #B2E0E9;
+
+  --color-ok:          #2E8B57;
+  --color-ok-light:    #E8F5EE;
+
+  --color-crit:        #C0392B;
+  --color-crit-light:  #FDECEA;
+
+  --color-warn:        #D4870A;
+  --color-warn-light:  #FEF7E7;
+
+  --color-ink:         #2C3E50;
+  --color-ink-muted:   #7F8C8D;
+  --color-ink-subtle:  #B0BAC4;
+
+  --color-surface:     #F8F9FA;
+  --color-surface-alt: #F0F4F8;
+  --color-border:      #DFE4EA;
+
+  --font-sans: "Inter", system-ui, sans-serif;
+}
+
+/* ── Base ─────────────────────────────────────────────────────────────────── */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: #F8F9FA;
+  color: #2C3E50;
+  font-family: "Inter", system-ui, sans-serif;
 }
+
+/* ── Focus ring — acessibilidade via teclado ──────────────────────────────── */
+:focus-visible {
+  outline: 2px solid #0D7C8F;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ── Scrollbar discreta ───────────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #DFE4EA; border-radius: 3px; }

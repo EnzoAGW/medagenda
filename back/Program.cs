@@ -307,6 +307,42 @@ app.MapPost("/admin/especialidades", async (EspecialidadeRequest req, AppDbConte
 .RequireAuthorization(p => p.RequireRole("admin"))
 .WithTags("Admin");
 
+app.MapGet("/admin/pacientes", async (AppDbContext db) =>
+    await db.Pacientes
+        .OrderBy(p => p.Nome)
+        .Select(p => new { p.Id, p.Nome, p.Email })
+        .ToListAsync()
+)
+.RequireAuthorization(p => p.RequireRole("admin"))
+.WithTags("Admin");
+
+app.MapPost("/admin/consultas", async (AgendarAdminRequest req, AppDbContext db) =>
+{
+    if (req.DataHora < DateTime.UtcNow)
+        return Results.BadRequest(new { error = "Não é possível agendar consultas no passado." });
+
+    var conflito = await db.Consultas.AnyAsync(c =>
+        c.MedicoId == req.MedicoId &&
+        c.DataHora == req.DataHora &&
+        c.Status != StatusConsulta.Cancelada);
+
+    if (conflito)
+        return Results.Conflict(new { error = "Horário indisponível para este médico." });
+
+    var consulta = new Consulta
+    {
+        PacienteId = req.PacienteId,
+        MedicoId = req.MedicoId,
+        DataHora = req.DataHora,
+        Observacoes = req.Observacoes
+    };
+    db.Consultas.Add(consulta);
+    await db.SaveChangesAsync();
+    return Results.Created($"/consultas/{consulta.Id}", new { consulta.Id, status = consulta.Status.ToString() });
+})
+.RequireAuthorization(p => p.RequireRole("admin"))
+.WithTags("Admin");
+
 app.Run();
 
 // ══════════════════════════════════════════════════════════════════════════════
