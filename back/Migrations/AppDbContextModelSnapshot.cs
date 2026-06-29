@@ -87,6 +87,9 @@ namespace MedAgenda.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
 
+                    b.Property<int>("DuracaoConsultaMinutos")
+                        .HasColumnType("int");
+
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -140,6 +143,47 @@ namespace MedAgenda.Migrations
                     b.ToTable("Pacientes");
                 });
 
+            modelBuilder.Entity("MedAgenda.Models.Prontuario", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("AtualizadoEm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CID")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("ConsultaId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CriadoEm")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Diagnostico")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Observacoes")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Prescricao")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("RetornoRecomendado")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConsultaId")
+                        .IsUnique();
+
+                    b.ToTable("Prontuarios");
+                });
+
             modelBuilder.Entity("MedAgenda.Models.Consulta", b =>
                 {
                     b.HasOne("MedAgenda.Models.Medico", "Medico")
@@ -168,6 +212,22 @@ namespace MedAgenda.Migrations
                         .IsRequired();
 
                     b.Navigation("Especialidade");
+                });
+
+            modelBuilder.Entity("MedAgenda.Models.Prontuario", b =>
+                {
+                    b.HasOne("MedAgenda.Models.Consulta", "Consulta")
+                        .WithOne("Prontuario")
+                        .HasForeignKey("MedAgenda.Models.Prontuario", "ConsultaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Consulta");
+                });
+
+            modelBuilder.Entity("MedAgenda.Models.Consulta", b =>
+                {
+                    b.Navigation("Prontuario");
                 });
 
             modelBuilder.Entity("MedAgenda.Models.Especialidade", b =>

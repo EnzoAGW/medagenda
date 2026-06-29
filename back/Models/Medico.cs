@@ -8,6 +8,7 @@ public class Medico
     public string Email { get; set; } = "";
     public string SenhaHash { get; set; } = "";
     public int EspecialidadeId { get; set; }
+    public int DuracaoConsultaMinutos { get; set; } = 30;
     public Especialidade Especialidade { get; set; } = null!;
     public ICollection<Consulta> Consultas { get; set; } = [];
 }

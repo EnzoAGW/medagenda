@@ -11,6 +11,7 @@ public class Consulta
     public StatusConsulta Status { get; set; } = StatusConsulta.Agendada;
     public string? Observacoes { get; set; }
     public DateTime CriadoEm { get; set; } = DateTime.UtcNow;
+    public Prontuario? Prontuario { get; set; }
 }
 
 public enum StatusConsulta { Agendada, Confirmada, Cancelada, Concluida }

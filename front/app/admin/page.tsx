@@ -2,11 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  Box, Flex, HStack, VStack, Text, Heading, Button, Badge, Input, Textarea, Select,
+  FormControl, FormLabel,
+  Card, CardBody,
+  Alert, AlertIcon, Spinner,
+  Tabs, TabList, Tab, TabPanels, TabPanel,
+  useToast,
+} from "@chakra-ui/react";
 import { useAuth } from "@/store/auth";
-import { getEspecialidades, getMedicos, getDisponibilidade, type Especialidade, type Medico } from "@/lib/api";
+import { getEspecialidades, getMedicos, getDisponibilidade, getDashboard, type Especialidade, type Medico, type Dashboard } from "@/lib/api";
 
 const BASE = "/api";
-
 async function req<T>(path: string, opts: RequestInit, token: string): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     ...opts,
@@ -21,79 +28,56 @@ interface ConsultaAdmin { id: number; dataHora: string; status: string; paciente
 interface Paciente { id: number; nome: string; email: string; }
 
 type StatusKey = "Agendada" | "Confirmada" | "Cancelada" | "Concluida";
-
-const STATUS_CONFIG: Record<StatusKey, { icon: string; classes: string; label: string }> = {
-  Agendada:  { label: "Agendada",  icon: "M12 6v6l4 2m-4-8a8 8 0 100 16 8 8 0 000-16z", classes: "bg-warn-light text-warn" },
-  Confirmada:{ label: "Confirmada",icon: "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z", classes: "bg-ok-light text-ok" },
-  Cancelada: { label: "Cancelada", icon: "M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z", classes: "bg-crit-light text-crit" },
-  Concluida: { label: "Concluída", icon: "M5 13l4 4L19 7", classes: "bg-surface-alt text-ink-muted" },
-};
-
-function StatusBadge({ status }: { status: string }) {
-  const cfg = STATUS_CONFIG[status as StatusKey] ?? STATUS_CONFIG.Concluida;
-  return (
-    <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full ${cfg.classes}`}>
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5">
-        <path d={cfg.icon} />
-      </svg>
-      {cfg.label}
-    </span>
-  );
-}
-
-type Tab = "consultas" | "agendar" | "medicos" | "especialidades";
-
-const TABS: { key: Tab; label: string; icon: string }[] = [
-  { key: "consultas",      label: "Consultas",        icon: "M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" },
-  { key: "agendar",        label: "Agendar consulta", icon: "M12 4v16m8-8H4" },
-  { key: "medicos",        label: "Médicos",          icon: "M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" },
-  { key: "especialidades", label: "Especialidades",   icon: "M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z" },
-];
+const STATUS_CS: Record<StatusKey, string> = { Agendada: "yellow", Confirmada: "green", Cancelada: "red", Concluida: "gray" };
+const STATUS_LABEL: Record<StatusKey, string> = { Agendada: "Agendada", Confirmada: "Confirmada", Cancelada: "Cancelada", Concluida: "Concluída" };
+const DURACAO_OPCOES = [15, 20, 30, 45, 60];
 
 export default function AdminPage() {
   const { token, clear } = useAuth();
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>("consultas");
+  const toast = useToast();
 
+  // ── Dashboard ─────────────────────────────────────────────────────────────
+  const [dashboard, setDashboard] = useState<Dashboard | null>(null);
+  const [dashLoading, setDashLoading] = useState(true);
+
+  // ── Consultas ─────────────────────────────────────────────────────────────
   const [consultas, setConsultas] = useState<ConsultaAdmin[]>([]);
-  const [loadingConsultas, setLoadingConsultas] = useState(true);
+  const [loadingConsultas, setLoadingConsultas] = useState(false);
 
+  // ── Agendar ───────────────────────────────────────────────────────────────
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
   const [especialidades, setEspecialidades] = useState<Especialidade[]>([]);
   const [medicos, setMedicos] = useState<Medico[]>([]);
   const [slots, setSlots] = useState<string[]>([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
-
   const [agPaciente, setAgPaciente] = useState("");
   const [agEsp, setAgEsp] = useState<Especialidade | null>(null);
   const [agMedico, setAgMedico] = useState("");
   const [agData, setAgData] = useState("");
   const [agHorario, setAgHorario] = useState("");
   const [agObs, setAgObs] = useState("");
-  const [agMsg, setAgMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [agLoading, setAgLoading] = useState(false);
 
+  // ── Médicos ───────────────────────────────────────────────────────────────
   const [medNome, setMedNome] = useState(""); const [medCRM, setMedCRM] = useState("");
   const [medEmail, setMedEmail] = useState(""); const [medSenha, setMedSenha] = useState("");
-  const [medEsp, setMedEsp] = useState(""); const [medLoading, setMedLoading] = useState(false);
-  const [medMsg, setMedMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [medEsp, setMedEsp] = useState(""); const [medDuracao, setMedDuracao] = useState("30");
+  const [medLoading, setMedLoading] = useState(false);
 
+  // ── Especialidades ────────────────────────────────────────────────────────
   const [espNome, setEspNome] = useState(""); const [espLoading, setEspLoading] = useState(false);
-  const [espMsg, setEspMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+
+  const today = new Date().toISOString().split("T")[0];
 
   useEffect(() => {
     if (!token) { router.replace("/login"); return; }
-    if (tab === "consultas") {
-      setLoadingConsultas(true);
-      req<ConsultaAdmin[]>("/admin/consultas", {}, token).then(setConsultas).finally(() => setLoadingConsultas(false));
-    }
-    if (tab === "agendar" || tab === "medicos" || tab === "especialidades") {
-      getEspecialidades().then(setEspecialidades);
-    }
-    if (tab === "agendar") {
-      req<Paciente[]>("/admin/pacientes", {}, token).then(setPacientes);
-    }
-  }, [token, tab, router]);
+    getDashboard(token).then(setDashboard).finally(() => setDashLoading(false));
+    setLoadingConsultas(true);
+    req<ConsultaAdmin[]>("/admin/consultas", {}, token).then(setConsultas).finally(() => setLoadingConsultas(false));
+    getEspecialidades().then(setEspecialidades);
+    req<Paciente[]>("/admin/pacientes", {}, token).then(setPacientes);
+  }, [token, router]);
 
   useEffect(() => {
     if (!agEsp) return;
@@ -103,309 +87,478 @@ export default function AdminPage() {
 
   useEffect(() => {
     if (!agMedico || !agData) return;
-    setAgHorario("");
-    setSlotsLoading(true);
+    setAgHorario(""); setSlotsLoading(true);
     getDisponibilidade(Number(agMedico), agData).then(setSlots).finally(() => setSlotsLoading(false));
   }, [agMedico, agData]);
 
   async function handleAgendar(e: React.FormEvent) {
     e.preventDefault();
     if (!token || !agPaciente || !agMedico || !agData || !agHorario) return;
-    setAgLoading(true); setAgMsg(null);
+    setAgLoading(true);
     try {
       const [h, m] = agHorario.split(":").map(Number);
       const dt = new Date(agData); dt.setHours(h, m, 0, 0);
       await req("/admin/consultas", { method: "POST", body: JSON.stringify({ pacienteId: Number(agPaciente), medicoId: Number(agMedico), dataHora: dt.toISOString(), observacoes: agObs || null }) }, token);
-      setAgMsg({ type: "ok", text: "Consulta agendada com sucesso." });
+      toast({ title: "Consulta agendada com sucesso", status: "success", duration: 3000 });
       setAgPaciente(""); setAgEsp(null); setAgMedico(""); setAgData(""); setAgHorario(""); setAgObs(""); setSlots([]);
       req<ConsultaAdmin[]>("/admin/consultas", {}, token).then(setConsultas);
     } catch (err) {
-      setAgMsg({ type: "err", text: err instanceof Error ? err.message : "Erro ao agendar." });
+      toast({ title: err instanceof Error ? err.message : "Erro ao agendar", status: "error" });
     } finally { setAgLoading(false); }
   }
 
   async function handleAddMedico(e: React.FormEvent) {
     e.preventDefault();
     if (!token) return;
-    setMedLoading(true); setMedMsg(null);
+    setMedLoading(true);
     try {
-      await req("/admin/medicos", { method: "POST", body: JSON.stringify({ nome: medNome, crm: medCRM, email: medEmail, senha: medSenha, especialidadeId: Number(medEsp) }) }, token);
-      setMedMsg({ type: "ok", text: "Médico cadastrado com sucesso." });
-      setMedNome(""); setMedCRM(""); setMedEmail(""); setMedSenha(""); setMedEsp("");
+      await req("/admin/medicos", { method: "POST", body: JSON.stringify({ nome: medNome, crm: medCRM, email: medEmail, senha: medSenha, especialidadeId: Number(medEsp), duracaoConsultaMinutos: Number(medDuracao) }) }, token);
+      toast({ title: "Médico cadastrado com sucesso", status: "success", duration: 3000 });
+      setMedNome(""); setMedCRM(""); setMedEmail(""); setMedSenha(""); setMedEsp(""); setMedDuracao("30");
     } catch (err) {
-      setMedMsg({ type: "err", text: err instanceof Error ? err.message : "Erro ao cadastrar." });
+      toast({ title: err instanceof Error ? err.message : "Erro ao cadastrar", status: "error" });
     } finally { setMedLoading(false); }
   }
 
   async function handleAddEsp(e: React.FormEvent) {
     e.preventDefault();
     if (!token) return;
-    setEspLoading(true); setEspMsg(null);
+    setEspLoading(true);
     try {
       await req("/admin/especialidades", { method: "POST", body: JSON.stringify({ nome: espNome }) }, token);
-      setEspMsg({ type: "ok", text: "Especialidade criada com sucesso." });
+      toast({ title: "Especialidade criada com sucesso", status: "success", duration: 3000 });
       setEspNome("");
       getEspecialidades().then(setEspecialidades);
     } catch (err) {
-      setEspMsg({ type: "err", text: err instanceof Error ? err.message : "Erro ao criar." });
+      toast({ title: err instanceof Error ? err.message : "Erro ao criar", status: "error" });
     } finally { setEspLoading(false); }
   }
 
-  const today = new Date().toISOString().split("T")[0];
-
   return (
-    <div className="min-h-screen bg-surface">
+    <Box minH="100vh" bg="gray.50">
       {/* Header */}
-      <header className="bg-white border-b border-border sticky top-0 z-10">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-brand-light flex items-center justify-center" aria-hidden="true">
-              <svg viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4 text-brand">
-                <path fillRule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.532 1.532 0 01-2.286.948c-1.372-.836-2.942.734-2.106 2.106.54.886.061 2.042-.947 2.287-1.561.379-1.561 2.6 0 2.978a1.532 1.532 0 01.947 2.287c-.836 1.372.734 2.942 2.106 2.106a1.532 1.532 0 012.287.947c.379 1.561 2.6 1.561 2.978 0a1.533 1.533 0 012.287-.947c1.372.836 2.942-.734 2.106-2.106a1.533 1.533 0 01.947-2.287c1.561-.379 1.561-2.6 0-2.978a1.532 1.532 0 01-.947-2.287c.836-1.372-.734-2.942-2.106-2.106a1.532 1.532 0 01-2.287-.947zM10 13a3 3 0 100-6 3 3 0 000 6z" clipRule="evenodd" />
-              </svg>
-            </div>
-            <div>
-              <p className="font-bold text-ink leading-tight">MedAgenda</p>
-              <p className="text-xs text-ink-muted leading-tight">Painel administrativo</p>
-            </div>
-          </div>
-          <button onClick={() => { clear(); router.replace("/login"); }} className="text-sm text-ink-muted hover:text-ink" aria-label="Sair da conta">
+      <Box bg="white" borderBottomWidth="1px" borderColor="gray.200" position="sticky" top={0} zIndex={10}>
+        <Flex maxW="5xl" mx="auto" px={6} h="64px" align="center" justify="space-between">
+          <HStack spacing={3}>
+            <Flex w={8} h={8} borderRadius="lg" bg="brand.50" align="center" justify="center">
+              <Text>⚙️</Text>
+            </Flex>
+            <Box>
+              <Text fontWeight="bold" color="gray.800" lineHeight="tight">MedAgenda</Text>
+              <Text fontSize="xs" color="gray.500" lineHeight="tight">Painel administrativo</Text>
+            </Box>
+          </HStack>
+          <Button size="sm" variant="ghost" colorScheme="gray" onClick={() => { clear(); router.replace("/login"); }}>
             Sair
-          </button>
-        </div>
-      </header>
+          </Button>
+        </Flex>
+      </Box>
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
-        {/* Tabs */}
-        <nav aria-label="Seções do painel" className="flex gap-1 mb-8 bg-white border border-border rounded-2xl p-1.5">
-          {TABS.map((t) => (
-            <button
-              key={t.key}
-              onClick={() => setTab(t.key)}
-              aria-current={tab === t.key ? "page" : undefined}
-              className={`flex-1 flex items-center justify-center gap-2 min-h-[40px] px-3 rounded-xl text-sm font-medium transition-colors ${
-                tab === t.key
-                  ? "bg-brand text-white shadow-sm"
-                  : "text-ink-muted hover:text-ink hover:bg-surface"
-              }`}
-            >
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 shrink-0">
-                <path d={t.icon} />
-              </svg>
-              <span className="hidden sm:inline">{t.label}</span>
-            </button>
-          ))}
-        </nav>
+      <Box maxW="5xl" mx="auto" px={6} py={8}>
+        <Tabs colorScheme="brand" variant="soft-rounded">
+          <TabList mb={8} bg="white" borderWidth="1px" borderColor="gray.200" borderRadius="2xl" p={1.5} gap={1}>
+            <Tab borderRadius="xl" fontSize="sm" _selected={{ bg: "brand.500", color: "white" }}>Dashboard</Tab>
+            <Tab borderRadius="xl" fontSize="sm" _selected={{ bg: "brand.500", color: "white" }}>Consultas</Tab>
+            <Tab borderRadius="xl" fontSize="sm" _selected={{ bg: "brand.500", color: "white" }}>Agendar</Tab>
+            <Tab borderRadius="xl" fontSize="sm" _selected={{ bg: "brand.500", color: "white" }}>Médicos</Tab>
+            <Tab borderRadius="xl" fontSize="sm" _selected={{ bg: "brand.500", color: "white" }}>Especialidades</Tab>
+          </TabList>
 
-        {/* ── Consultas ── */}
-        {tab === "consultas" && (
-          <div>
-            <div className="flex items-center justify-between mb-5">
-              <h1 className="text-xl font-bold text-ink">Todas as consultas</h1>
-              <span className="text-sm text-ink-muted">{consultas.length} registros</span>
-            </div>
-            {loadingConsultas && (
-              <div className="space-y-2">
-                {[1,2,3,4].map(i => <div key={i} className="bg-white rounded-2xl border border-border h-16 animate-pulse" />)}
-              </div>
-            )}
-            <ul className="space-y-2">
-              {consultas.map((c) => (
-                <li key={c.id} className="bg-white rounded-2xl border border-border px-5 py-3.5 flex items-center justify-between gap-4">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ink truncate">
-                      {c.paciente}
-                      <span className="font-normal text-ink-muted mx-1.5">→</span>
-                      {c.medico}
-                    </p>
-                    <p className="text-xs text-ink-muted mt-0.5">
-                      {new Date(c.dataHora).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
-                    </p>
-                  </div>
-                  <StatusBadge status={c.status} />
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
+          <TabPanels>
+            {/* ── Dashboard ── */}
+            <TabPanel px={0}>
+              <Flex align="center" justify="space-between" mb={6}>
+                <Heading size="md">Visão geral</Heading>
+                {dashboard && <Badge borderRadius="full" px={3} py={1} colorScheme="gray">{dashboard.total} consultas</Badge>}
+              </Flex>
 
-        {/* ── Agendar ── */}
-        {tab === "agendar" && (
-          <div className="max-w-xl">
-            <h1 className="text-xl font-bold text-ink mb-6">Agendar consulta</h1>
-            <Feedback msg={agMsg} />
-            <form onSubmit={handleAgendar} className="space-y-4">
+              {dashLoading && (
+                <Flex justify="center" py={16}><Spinner color="brand.500" size="lg" /></Flex>
+              )}
 
-              <Card title="1. Paciente">
-                <label htmlFor="ag-paciente" className="block text-sm font-medium text-ink mb-1.5">Selecione o paciente</label>
-                <select id="ag-paciente" required value={agPaciente} onChange={e => setAgPaciente(e.target.value)}
-                  className="w-full border border-border rounded-xl px-4 py-3 text-sm text-ink bg-white focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20">
-                  <option value="">Selecione...</option>
-                  {pacientes.map(p => <option key={p.id} value={p.id}>{p.nome} — {p.email}</option>)}
-                </select>
-              </Card>
+              {dashboard && (
+                <VStack spacing={5} align="stretch">
+                  {/* KPIs */}
+                  <Box display="grid" gridTemplateColumns={{ base: "repeat(2,1fr)", md: "repeat(4,1fr)" }} gap={3}>
+                    <KpiCard label="Total"      value={dashboard.total} sub="consultas" color="gray.800" />
+                    <KpiCard label="Concluídas" value={dashboard.porStatus["Concluida"] ?? 0} sub={`${dashboard.taxaConclusao}% de conclusão`} color="green.600" />
+                    <KpiCard label="Pendentes"  value={(dashboard.porStatus["Agendada"] ?? 0) + (dashboard.porStatus["Confirmada"] ?? 0)} sub="agendadas + confirmadas" color="orange.500" />
+                    <KpiCard label="Canceladas" value={dashboard.porStatus["Cancelada"] ?? 0} sub="no total" color="red.500" />
+                  </Box>
 
-              <Card title="2. Especialidade">
-                <fieldset><legend className="sr-only">Especialidade</legend>
-                  <div className="flex flex-wrap gap-2">
-                    {especialidades.map(e => (
-                      <button type="button" key={e.id} onClick={() => setAgEsp(e)}
-                        className={`px-4 py-2 min-h-[40px] rounded-xl text-sm font-medium border transition-colors ${agEsp?.id === e.id ? "bg-brand border-brand text-white" : "border-border bg-white text-ink hover:border-brand"}`}>
-                        {e.nome}
-                      </button>
+                  <Box display="grid" gridTemplateColumns={{ base: "1fr", lg: "1fr 1fr" }} gap={5}>
+                    {/* Volume diário */}
+                    <Card variant="outline"><CardBody>
+                      <Text fontSize="sm" fontWeight="semibold" mb={4}>Volume diário — últimos 7 dias</Text>
+                      {dashboard.volumeDiario.length === 0
+                        ? <Text fontSize="sm" color="gray.400" textAlign="center" py={4}>Sem dados no período</Text>
+                        : (() => {
+                            const max = Math.max(...dashboard.volumeDiario.map(d => d.total), 1);
+                            return (
+                              <Flex align="flex-end" gap={2} h="120px">
+                                {dashboard.volumeDiario.map((d) => {
+                                  const pct = Math.round((d.total / max) * 100);
+                                  const label = new Date(d.data + "T12:00:00").toLocaleDateString("pt-BR", { weekday: "short", day: "numeric" });
+                                  return (
+                                    <Flex key={d.data} flex={1} direction="column" align="center" gap={1} h="full" justify="flex-end">
+                                      <Text fontSize="xs" fontWeight="bold" color="gray.700">{d.total}</Text>
+                                      <Box w="full" bg="brand.500" borderRadius="md" style={{ height: `${Math.max(pct, 4)}%` }} title={`${d.total}`} />
+                                      <Text fontSize="9px" color="gray.400" textAlign="center" lineHeight="tight">{label}</Text>
+                                    </Flex>
+                                  );
+                                })}
+                              </Flex>
+                            );
+                          })()
+                      }
+                    </CardBody></Card>
+
+                    {/* Status donut */}
+                    <Card variant="outline"><CardBody>
+                      <Text fontSize="sm" fontWeight="semibold" mb={4}>Distribuição por status</Text>
+                      <Flex align="center" gap={6}>
+                        <StatusDonut porStatus={dashboard.porStatus} total={dashboard.total} />
+                        <VStack spacing={2} align="stretch" flex={1}>
+                          {[
+                            { key: "Agendada",   label: "Agendadas",   color: "#D4870A" },
+                            { key: "Confirmada", label: "Confirmadas", color: "#2E8B57" },
+                            { key: "Concluida",  label: "Concluídas",  color: "#0D7C8F" },
+                            { key: "Cancelada",  label: "Canceladas",  color: "#C0392B" },
+                          ].map(({ key, label, color }) => {
+                            const count = dashboard.porStatus[key] ?? 0;
+                            const pct = dashboard.total > 0 ? Math.round(count / dashboard.total * 100) : 0;
+                            return (
+                              <HStack key={key} fontSize="xs">
+                                <Box w={2.5} h={2.5} borderRadius="full" bg={color} flexShrink={0} />
+                                <Text color="gray.500" flex={1}>{label}</Text>
+                                <Text fontWeight="semibold" color="gray.800">{count}</Text>
+                                <Text color="gray.400" w={8} textAlign="right">{pct}%</Text>
+                              </HStack>
+                            );
+                          })}
+                        </VStack>
+                      </Flex>
+                    </CardBody></Card>
+                  </Box>
+
+                  <Box display="grid" gridTemplateColumns={{ base: "1fr", lg: "1fr 1fr" }} gap={5}>
+                    {/* Por especialidade */}
+                    <Card variant="outline"><CardBody>
+                      <Text fontSize="sm" fontWeight="semibold" mb={4}>Consultas por especialidade</Text>
+                      {dashboard.porEspecialidade.length === 0 ? <Text fontSize="sm" color="gray.400">Sem dados</Text>
+                        : (() => {
+                            const max = Math.max(...dashboard.porEspecialidade.map(e => e.total), 1);
+                            return (
+                              <VStack spacing={3} align="stretch">
+                                {dashboard.porEspecialidade.map(e => (
+                                  <Box key={e.especialidade}>
+                                    <Flex justify="space-between" fontSize="xs" mb={1}>
+                                      <Text fontWeight="medium" color="gray.800" noOfLines={1}>{e.especialidade}</Text>
+                                      <Text color="gray.400" flexShrink={0} ml={2}>{e.total} ({e.concluidas} concl.)</Text>
+                                    </Flex>
+                                    <Box h={2} bg="gray.100" borderRadius="full" overflow="hidden">
+                                      <Box h="full" bg="brand.500" borderRadius="full" style={{ width: `${Math.round(e.total / max * 100)}%` }} />
+                                    </Box>
+                                  </Box>
+                                ))}
+                              </VStack>
+                            );
+                          })()
+                      }
+                    </CardBody></Card>
+
+                    {/* Top médicos */}
+                    <Card variant="outline"><CardBody>
+                      <Text fontSize="sm" fontWeight="semibold" mb={4}>Top médicos — consultas concluídas</Text>
+                      {dashboard.topMedicos.length === 0 ? <Text fontSize="sm" color="gray.400">Nenhuma concluída ainda</Text>
+                        : (() => {
+                            const max = Math.max(...dashboard.topMedicos.map(m => m.concluidas), 1);
+                            return (
+                              <VStack spacing={3} align="stretch">
+                                {dashboard.topMedicos.map((m, i) => (
+                                  <HStack key={m.medico} align="center" spacing={3}>
+                                    <Text fontSize="xs" fontWeight="bold" color="gray.300" w={4}>{i + 1}</Text>
+                                    <Box flex={1} minW={0}>
+                                      <Flex justify="space-between" fontSize="xs" mb={1}>
+                                        <Text fontWeight="medium" color="gray.800" noOfLines={1}>{m.medico}</Text>
+                                        <Text color="gray.400" ml={2} flexShrink={0}>{m.concluidas}</Text>
+                                      </Flex>
+                                      <Box h={2} bg="gray.100" borderRadius="full" overflow="hidden">
+                                        <Box
+                                          h="full" borderRadius="full"
+                                          style={{ width: `${Math.round(m.concluidas / max * 100)}%`, background: i === 0 ? "#0D7C8F" : i === 1 ? "#2FA3BA" : "#82CBD9" }}
+                                        />
+                                      </Box>
+                                    </Box>
+                                  </HStack>
+                                ))}
+                              </VStack>
+                            );
+                          })()
+                      }
+                    </CardBody></Card>
+                  </Box>
+                </VStack>
+              )}
+            </TabPanel>
+
+            {/* ── Consultas ── */}
+            <TabPanel px={0}>
+              <Flex align="center" justify="space-between" mb={5}>
+                <Heading size="md">Todas as consultas</Heading>
+                <Text fontSize="sm" color="gray.500">{consultas.length} registros</Text>
+              </Flex>
+              {loadingConsultas
+                ? <Flex justify="center" py={12}><Spinner color="brand.500" /></Flex>
+                : (
+                  <VStack spacing={2} align="stretch">
+                    {consultas.map((c) => (
+                      <Card key={c.id} variant="outline">
+                        <CardBody px={5} py={3.5}>
+                          <Flex align="center" justify="space-between" gap={4}>
+                            <Box minW={0}>
+                              <Text fontSize="sm" fontWeight="semibold" color="gray.800" noOfLines={1}>
+                                {c.paciente}
+                                <Text as="span" fontWeight="normal" color="gray.400" mx={1.5}>→</Text>
+                                {c.medico}
+                              </Text>
+                              <Text fontSize="xs" color="gray.500" mt={0.5}>
+                                {new Date(c.dataHora).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
+                              </Text>
+                            </Box>
+                            <Badge
+                              colorScheme={STATUS_CS[c.status as StatusKey] ?? "gray"}
+                              variant="subtle" borderRadius="full" flexShrink={0}
+                            >
+                              {STATUS_LABEL[c.status as StatusKey] ?? c.status}
+                            </Badge>
+                          </Flex>
+                        </CardBody>
+                      </Card>
                     ))}
-                  </div>
-                </fieldset>
-              </Card>
+                  </VStack>
+                )
+              }
+            </TabPanel>
 
-              {agEsp && (
-                <Card title="3. Médico e data">
-                  <div className="space-y-4">
-                    <div>
-                      <label htmlFor="ag-medico" className="block text-sm font-medium text-ink mb-1.5">Médico</label>
-                      <select id="ag-medico" required value={agMedico} onChange={e => setAgMedico(e.target.value)}
-                        className="w-full border border-border rounded-xl px-4 py-3 text-sm text-ink bg-white focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20">
-                        <option value="">Selecione...</option>
-                        {medicos.map(m => <option key={m.id} value={m.id}>{m.nome} — {m.crm}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label htmlFor="ag-data" className="block text-sm font-medium text-ink mb-1.5">Data</label>
-                      <input id="ag-data" type="date" min={today} required value={agData} onChange={e => setAgData(e.target.value)}
-                        className="w-full border border-border rounded-xl px-4 py-3 text-sm text-ink bg-white focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20" />
-                    </div>
-                  </div>
-                </Card>
-              )}
+            {/* ── Agendar ── */}
+            <TabPanel px={0}>
+              <Box maxW="xl">
+                <Heading size="md" mb={6}>Agendar consulta</Heading>
+                <form onSubmit={handleAgendar}>
+                  <VStack spacing={4} align="stretch">
 
-              {agMedico && agData && (
-                <Card title="4. Horário">
-                  {slotsLoading
-                    ? <p className="text-sm text-ink-muted">Verificando disponibilidade...</p>
-                    : slots.length === 0
-                    ? <p className="text-sm text-warn bg-warn-light rounded-xl px-4 py-3">Nenhum horário disponível.</p>
-                    : (
-                      <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 mb-4">
-                        {slots.map(s => (
-                          <button type="button" key={s} onClick={() => setAgHorario(s)}
-                            className={`min-h-[44px] rounded-xl text-sm font-medium border transition-colors ${agHorario === s ? "bg-brand border-brand text-white" : "border-border bg-white text-ink hover:border-brand"}`}>
-                            {s}
-                          </button>
+                    <Card variant="outline"><CardBody>
+                      <Text fontSize="sm" fontWeight="semibold" mb={4}>1. Paciente</Text>
+                      <FormControl isRequired>
+                        <FormLabel fontSize="sm">Selecione o paciente</FormLabel>
+                        <Select value={agPaciente} onChange={e => setAgPaciente(e.target.value)} placeholder="Selecione...">
+                          {pacientes.map(p => <option key={p.id} value={p.id}>{p.nome} — {p.email}</option>)}
+                        </Select>
+                      </FormControl>
+                    </CardBody></Card>
+
+                    <Card variant="outline"><CardBody>
+                      <Text fontSize="sm" fontWeight="semibold" mb={4}>2. Especialidade</Text>
+                      <Flex flexWrap="wrap" gap={2}>
+                        {especialidades.map(e => (
+                          <Button
+                            key={e.id} size="sm" onClick={() => setAgEsp(e)}
+                            variant={agEsp?.id === e.id ? "solid" : "outline"}
+                            colorScheme={agEsp?.id === e.id ? "brand" : "gray"}
+                            borderRadius="xl"
+                          >
+                            {e.nome}
+                          </Button>
                         ))}
-                      </div>
-                    )
-                  }
-                  {agHorario && (
-                    <div>
-                      <label htmlFor="ag-obs" className="block text-sm font-medium text-ink mb-1.5">Observações <span className="text-ink-muted font-normal">(opcional)</span></label>
-                      <textarea id="ag-obs" rows={2} value={agObs} onChange={e => setAgObs(e.target.value)}
-                        placeholder="Motivo da consulta..."
-                        className="w-full border border-border rounded-xl px-4 py-3 text-sm text-ink bg-white resize-none focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20" />
-                    </div>
-                  )}
-                </Card>
-              )}
+                      </Flex>
+                    </CardBody></Card>
 
-              {agHorario && (
-                <SubmitBtn loading={agLoading} label="Confirmar agendamento" />
-              )}
-            </form>
-          </div>
-        )}
+                    {agEsp && (
+                      <Card variant="outline"><CardBody>
+                        <Text fontSize="sm" fontWeight="semibold" mb={4}>3. Médico e data</Text>
+                        <VStack spacing={4} align="stretch">
+                          <FormControl isRequired>
+                            <FormLabel fontSize="sm">Médico</FormLabel>
+                            <Select value={agMedico} onChange={e => setAgMedico(e.target.value)} placeholder="Selecione...">
+                              {medicos.map(m => <option key={m.id} value={m.id}>{m.nome} — {m.crm} ({m.duracaoConsultaMinutos}min)</option>)}
+                            </Select>
+                          </FormControl>
+                          <FormControl isRequired>
+                            <FormLabel fontSize="sm">Data</FormLabel>
+                            <Input type="date" min={today} value={agData} onChange={e => setAgData(e.target.value)} />
+                          </FormControl>
+                        </VStack>
+                      </CardBody></Card>
+                    )}
 
-        {/* ── Médicos ── */}
-        {tab === "medicos" && (
-          <div className="max-w-md">
-            <h1 className="text-xl font-bold text-ink mb-6">Cadastrar médico</h1>
-            <Feedback msg={medMsg} />
-            <form onSubmit={handleAddMedico} className="bg-white rounded-2xl border border-border p-6 space-y-5">
-              <Field id="med-nome" label="Nome completo" value={medNome} onChange={setMedNome} required />
-              <Field id="med-crm" label="CRM" value={medCRM} onChange={setMedCRM} required placeholder="SP-123456" />
-              <Field id="med-email" label="E-mail" type="email" value={medEmail} onChange={setMedEmail} required />
-              <Field id="med-senha" label="Senha" type="password" value={medSenha} onChange={setMedSenha} required />
-              <div>
-                <label htmlFor="med-esp" className="block text-sm font-medium text-ink mb-1.5">Especialidade</label>
-                <select id="med-esp" required value={medEsp} onChange={e => setMedEsp(e.target.value)}
-                  className="w-full border border-border rounded-xl px-4 py-3 text-sm text-ink bg-white focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20">
-                  <option value="">Selecione...</option>
-                  {especialidades.map(e => <option key={e.id} value={e.id}>{e.nome}</option>)}
-                </select>
-              </div>
-              <SubmitBtn loading={medLoading} label="Cadastrar médico" />
-            </form>
-          </div>
-        )}
+                    {agMedico && agData && (
+                      <Card variant="outline"><CardBody>
+                        <Text fontSize="sm" fontWeight="semibold" mb={4}>4. Horário</Text>
+                        {slotsLoading
+                          ? <Flex align="center" gap={2}><Spinner size="sm" color="brand.500" /><Text fontSize="sm" color="gray.500">Verificando...</Text></Flex>
+                          : slots.length === 0
+                          ? <Alert status="warning" borderRadius="xl" fontSize="sm"><AlertIcon />Nenhum horário disponível.</Alert>
+                          : (
+                            <Box display="grid" gridTemplateColumns="repeat(auto-fill, minmax(70px, 1fr))" gap={2} mb={agHorario ? 4 : 0}>
+                              {slots.map(s => (
+                                <Button key={s} size="sm" onClick={() => setAgHorario(s)} borderRadius="xl"
+                                  variant={agHorario === s ? "solid" : "outline"}
+                                  colorScheme={agHorario === s ? "brand" : "gray"}>
+                                  {s}
+                                </Button>
+                              ))}
+                            </Box>
+                          )
+                        }
+                        {agHorario && (
+                          <FormControl mt={4}>
+                            <FormLabel fontSize="sm">Observações <Text as="span" color="gray.400" fontWeight="normal">(opcional)</Text></FormLabel>
+                            <Textarea rows={2} resize="vertical" value={agObs} onChange={e => setAgObs(e.target.value)} placeholder="Motivo da consulta..." />
+                          </FormControl>
+                        )}
+                      </CardBody></Card>
+                    )}
 
-        {/* ── Especialidades ── */}
-        {tab === "especialidades" && (
-          <div className="max-w-md">
-            <h1 className="text-xl font-bold text-ink mb-6">Especialidades</h1>
-            <Feedback msg={espMsg} />
-            <form onSubmit={handleAddEsp} className="bg-white rounded-2xl border border-border p-6 space-y-5 mb-6">
-              <Field id="esp-nome" label="Nome da especialidade" value={espNome} onChange={setEspNome} required placeholder="Ex: Neurologia" />
-              <SubmitBtn loading={espLoading} label="Criar especialidade" />
-            </form>
-            <p className="text-xs font-bold uppercase tracking-widest text-ink-muted mb-3">Cadastradas</p>
-            <ul className="space-y-2">
-              {especialidades.map(e => (
-                <li key={e.id} className="bg-white rounded-xl border border-border px-4 py-3 flex items-center gap-3">
-                  <div className="w-2 h-2 rounded-full bg-brand shrink-0" aria-hidden="true" />
-                  <span className="text-sm text-ink">{e.nome}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
-    </div>
+                    {agHorario && (
+                      <Button type="submit" colorScheme="brand" size="lg" isLoading={agLoading} loadingText="Agendando...">
+                        Confirmar agendamento
+                      </Button>
+                    )}
+                  </VStack>
+                </form>
+              </Box>
+            </TabPanel>
+
+            {/* ── Médicos ── */}
+            <TabPanel px={0}>
+              <Box maxW="md">
+                <Heading size="md" mb={6}>Cadastrar médico</Heading>
+                <form onSubmit={handleAddMedico}>
+                  <Card variant="outline"><CardBody>
+                    <VStack spacing={4} align="stretch">
+                      <FormControl isRequired>
+                        <FormLabel fontSize="sm">Nome completo</FormLabel>
+                        <Input value={medNome} onChange={e => setMedNome(e.target.value)} placeholder="Dr. Nome Sobrenome" />
+                      </FormControl>
+                      <FormControl isRequired>
+                        <FormLabel fontSize="sm">CRM</FormLabel>
+                        <Input value={medCRM} onChange={e => setMedCRM(e.target.value)} placeholder="SP-123456" />
+                      </FormControl>
+                      <FormControl isRequired>
+                        <FormLabel fontSize="sm">E-mail</FormLabel>
+                        <Input type="email" value={medEmail} onChange={e => setMedEmail(e.target.value)} />
+                      </FormControl>
+                      <FormControl isRequired>
+                        <FormLabel fontSize="sm">Senha inicial</FormLabel>
+                        <Input type="password" value={medSenha} onChange={e => setMedSenha(e.target.value)} />
+                      </FormControl>
+                      <FormControl isRequired>
+                        <FormLabel fontSize="sm">Especialidade</FormLabel>
+                        <Select value={medEsp} onChange={e => setMedEsp(e.target.value)} placeholder="Selecione...">
+                          {especialidades.map(e => <option key={e.id} value={e.id}>{e.nome}</option>)}
+                        </Select>
+                      </FormControl>
+                      <FormControl>
+                        <FormLabel fontSize="sm">Duração da consulta</FormLabel>
+                        <Select value={medDuracao} onChange={e => setMedDuracao(e.target.value)}>
+                          {DURACAO_OPCOES.map(d => <option key={d} value={d}>{d} minutos{d === 30 ? " (padrão)" : ""}</option>)}
+                        </Select>
+                      </FormControl>
+                      <Button type="submit" colorScheme="brand" isLoading={medLoading} loadingText="Cadastrando...">
+                        Cadastrar médico
+                      </Button>
+                    </VStack>
+                  </CardBody></Card>
+                </form>
+              </Box>
+            </TabPanel>
+
+            {/* ── Especialidades ── */}
+            <TabPanel px={0}>
+              <Box maxW="md">
+                <Heading size="md" mb={6}>Especialidades</Heading>
+                <form onSubmit={handleAddEsp}>
+                  <Card variant="outline" mb={5}><CardBody>
+                    <VStack spacing={4} align="stretch">
+                      <FormControl isRequired>
+                        <FormLabel fontSize="sm">Nome da especialidade</FormLabel>
+                        <Input value={espNome} onChange={e => setEspNome(e.target.value)} placeholder="Ex: Neurologia" />
+                      </FormControl>
+                      <Button type="submit" colorScheme="brand" isLoading={espLoading} loadingText="Criando...">
+                        Criar especialidade
+                      </Button>
+                    </VStack>
+                  </CardBody></Card>
+                </form>
+                <Text fontSize="xs" fontWeight="bold" textTransform="uppercase" letterSpacing="wider" color="gray.400" mb={3}>
+                  Cadastradas
+                </Text>
+                <VStack spacing={2} align="stretch">
+                  {especialidades.map(e => (
+                    <Card key={e.id} variant="outline">
+                      <CardBody px={4} py={3}>
+                        <HStack>
+                          <Box w={2} h={2} borderRadius="full" bg="brand.500" flexShrink={0} />
+                          <Text fontSize="sm" color="gray.800">{e.nome}</Text>
+                        </HStack>
+                      </CardBody>
+                    </Card>
+                  ))}
+                </VStack>
+              </Box>
+            </TabPanel>
+          </TabPanels>
+        </Tabs>
+      </Box>
+    </Box>
   );
 }
 
-/* ── Shared components ────────────────────────────────────────────────────── */
+/* ── Shared ───────────────────────────────────────────────────────────────── */
 
-function Field({ id, label, value, onChange, type = "text", required = false, placeholder = "" }: {
-  id: string; label: string; value: string; onChange: (v: string) => void; type?: string; required?: boolean; placeholder?: string;
-}) {
+function KpiCard({ label, value, sub, color }: { label: string; value: number; sub: string; color: string }) {
   return (
-    <div>
-      <label htmlFor={id} className="block text-sm font-medium text-ink mb-1.5">{label}</label>
-      <input id={id} type={type} required={required} value={value} placeholder={placeholder}
-        onChange={e => onChange(e.target.value)}
-        className="w-full border border-border rounded-xl px-4 py-3 text-sm text-ink bg-white focus:outline-none focus:border-brand focus:ring-2 focus:ring-brand/20" />
-    </div>
+    <Card variant="outline"><CardBody p={5}>
+      <Text fontSize="xs" fontWeight="bold" textTransform="uppercase" letterSpacing="wider" color="gray.400" mb={2}>{label}</Text>
+      <Text fontSize="3xl" fontWeight="bold" color={color} mb={1}>{value}</Text>
+      <Text fontSize="xs" color="gray.500">{sub}</Text>
+    </CardBody></Card>
   );
 }
 
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="bg-white rounded-2xl border border-border p-5">
-      <h2 className="text-sm font-semibold text-ink mb-4">{title}</h2>
-      {children}
-    </div>
-  );
-}
+function StatusDonut({ porStatus, total }: { porStatus: Record<string, number>; total: number }) {
+  if (total === 0) return <Flex w={20} h={20} borderRadius="full" bg="gray.100" align="center" justify="center"><Text fontSize="xs" color="gray.400">Vazio</Text></Flex>;
 
-function SubmitBtn({ loading, label }: { loading: boolean; label: string }) {
-  return (
-    <button type="submit" disabled={loading} aria-busy={loading}
-      className="w-full min-h-[48px] bg-brand hover:bg-brand-dark text-white text-sm font-semibold rounded-xl transition-colors disabled:opacity-60">
-      {loading ? "Aguarde..." : label}
-    </button>
-  );
-}
+  const slices = [
+    { key: "Agendada",   color: "#D4870A" },
+    { key: "Confirmada", color: "#2E8B57" },
+    { key: "Concluida",  color: "#0D7C8F" },
+    { key: "Cancelada",  color: "#C0392B" },
+  ];
 
-function Feedback({ msg }: { msg: { type: "ok" | "err"; text: string } | null }) {
-  if (!msg) return null;
-  const isOk = msg.type === "ok";
+  const r = 30, cx = 40, cy = 40;
+  const circ = 2 * Math.PI * r;
+  let offset = 0;
+
+  const paths = slices.map(({ key, color }) => {
+    const dash = (porStatus[key] ?? 0) / total * circ;
+    const el = (
+      <circle key={key} cx={cx} cy={cy} r={r} fill="none" stroke={color} strokeWidth={14}
+        strokeDasharray={`${dash} ${circ - dash}`} strokeDashoffset={-offset}
+        transform={`rotate(-90 ${cx} ${cy})`} />
+    );
+    offset += dash;
+    return el;
+  });
+
   return (
-    <div role="alert" className={`mb-4 flex items-center gap-3 text-sm rounded-xl px-4 py-3 border ${isOk ? "bg-ok-light text-ok border-ok/20" : "bg-crit-light text-crit border-crit/20"}`}>
-      <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="w-5 h-5 shrink-0">
-        {isOk
-          ? <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
-          : <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414z" clipRule="evenodd" />
-        }
-      </svg>
-      {msg.text}
-    </div>
+    <svg width={80} height={80} viewBox="0 0 80 80" style={{ flexShrink: 0 }}>
+      <circle cx={cx} cy={cy} r={r} fill="none" stroke="#F0F4F8" strokeWidth={14} />
+      {paths}
+      <text x={cx} y={cy + 1} textAnchor="middle" dominantBaseline="middle" fontSize={11} fontWeight="bold" fill="#2C3E50">
+        {Math.round((porStatus["Concluida"] ?? 0) / total * 100)}%
+      </text>
+    </svg>
   );
 }

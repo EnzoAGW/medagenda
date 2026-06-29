@@ -9,12 +9,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Medico> Medicos => Set<Medico>();
     public DbSet<Especialidade> Especialidades => Set<Especialidade>();
     public DbSet<Consulta> Consultas => Set<Consulta>();
+    public DbSet<Prontuario> Prontuarios => Set<Prontuario>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<Consulta>()
             .Property(c => c.Status)
             .HasConversion<string>();
+
+        modelBuilder.Entity<Prontuario>()
+            .HasOne(p => p.Consulta)
+            .WithOne(c => c.Prontuario)
+            .HasForeignKey<Prontuario>(p => p.ConsultaId)
+            .OnDelete(DeleteBehavior.Cascade);
 
         modelBuilder.Entity<Medico>()
             .HasIndex(m => m.CRM)

@@ -2,227 +2,324 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  Box, Flex, HStack, VStack, Text, Heading, Button, Badge,
+  Card, CardBody,
+  Modal, ModalOverlay, ModalContent, ModalHeader, ModalBody, ModalFooter, ModalCloseButton,
+  FormControl, FormLabel, FormHelperText,
+  Input, Textarea,
+  Alert, AlertIcon,
+  Spinner, Divider,
+  useDisclosure, useToast,
+} from "@chakra-ui/react";
 import { useAuth } from "@/store/auth";
 import {
-  getConsultasMedico,
-  confirmarConsulta,
-  concluirConsulta,
-  type ConsultaMedico,
+  getConsultasMedico, confirmarConsulta, criarProntuario,
+  type ConsultaMedico, type ProntuarioInput,
 } from "@/lib/api";
 
 type StatusKey = "Agendada" | "Confirmada" | "Cancelada" | "Concluida";
 
-const STATUS_CONFIG: Record<StatusKey, { icon: string; classes: string; label: string }> = {
-  Agendada:  { label: "Agendada",  icon: "M12 6v6l4 2m-4-8a8 8 0 100 16 8 8 0 000-16z", classes: "bg-warn-light text-warn" },
-  Confirmada:{ label: "Confirmada",icon: "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z", classes: "bg-ok-light text-ok" },
-  Cancelada: { label: "Cancelada", icon: "M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z", classes: "bg-crit-light text-crit" },
-  Concluida: { label: "Concluída", icon: "M5 13l4 4L19 7", classes: "bg-surface-alt text-ink-muted" },
+const STATUS: Record<StatusKey, { label: string; colorScheme: string }> = {
+  Agendada:  { label: "Agendada",   colorScheme: "yellow" },
+  Confirmada:{ label: "Confirmada", colorScheme: "green"  },
+  Cancelada: { label: "Cancelada",  colorScheme: "red"    },
+  Concluida: { label: "Concluída",  colorScheme: "gray"   },
 };
-
-function StatusBadge({ status }: { status: string }) {
-  const cfg = STATUS_CONFIG[status as StatusKey] ?? STATUS_CONFIG.Concluida;
-  return (
-    <span className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full ${cfg.classes}`}>
-      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5">
-        <path d={cfg.icon} />
-      </svg>
-      {cfg.label}
-    </span>
-  );
-}
 
 export default function MedicoDashboard() {
   const { token, nome, clear } = useAuth();
   const router = useRouter();
+  const toast = useToast();
+  const { isOpen, onOpen, onClose } = useDisclosure();
+
   const [consultas, setConsultas] = useState<ConsultaMedico[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [consultaAtiva, setConsultaAtiva] = useState<ConsultaMedico | null>(null);
+
+  // form prontuário
+  const [diagnostico, setDiagnostico] = useState("");
+  const [cid, setCid] = useState("");
+  const [prescricao, setPrescricao] = useState("");
+  const [obsClinicas, setObsClinicas] = useState("");
+  const [retorno, setRetorno] = useState("");
+  const [salvando, setSalvando] = useState(false);
 
   useEffect(() => {
     if (!token) { router.replace("/login"); return; }
     getConsultasMedico(token)
       .then(setConsultas)
-      .catch(() => setError("Não foi possível carregar as consultas."))
+      .catch(() => toast({ title: "Erro ao carregar consultas", status: "error" }))
       .finally(() => setLoading(false));
-  }, [token, router]);
+  }, [token, router, toast]);
 
-  async function handleAction(id: number, action: "confirmar" | "concluir") {
+  function abrirProntuario(c: ConsultaMedico) {
+    setConsultaAtiva(c);
+    setDiagnostico(""); setCid(""); setPrescricao(""); setObsClinicas(""); setRetorno("");
+    onOpen();
+  }
+
+  async function handleConfirmar(id: number) {
     if (!token) return;
     try {
-      if (action === "confirmar") await confirmarConsulta(token, id);
-      else await concluirConsulta(token, id);
-      setConsultas((prev) =>
-        prev.map((c) =>
-          c.id === id
-            ? { ...c, status: action === "confirmar" ? "Confirmada" : "Concluida" }
-            : c
-        )
-      );
+      await confirmarConsulta(token, id);
+      setConsultas((prev) => prev.map((c) => c.id === id ? { ...c, status: "Confirmada" } : c));
+      toast({ title: "Consulta confirmada", status: "success", duration: 2000 });
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Erro ao atualizar.");
+      toast({ title: err instanceof Error ? err.message : "Erro", status: "error" });
     }
   }
 
-  const pendentes   = consultas.filter((c) => c.status === "Agendada" || c.status === "Confirmada");
-  const historico   = consultas.filter((c) => c.status === "Concluida" || c.status === "Cancelada");
+  async function handleConcluir() {
+    if (!token || !consultaAtiva || !diagnostico.trim()) return;
+    setSalvando(true);
+    try {
+      const body: ProntuarioInput = {
+        diagnostico,
+        cid: cid || undefined,
+        prescricao: prescricao || undefined,
+        observacoes: obsClinicas || undefined,
+        retornoRecomendado: retorno || undefined,
+      };
+      await criarProntuario(token, consultaAtiva.id, body);
+      setConsultas((prev) =>
+        prev.map((c) => c.id === consultaAtiva.id ? { ...c, status: "Concluida" } : c)
+      );
+      toast({ title: "Prontuário registrado e consulta concluída", status: "success" });
+      onClose();
+    } catch (err) {
+      toast({ title: err instanceof Error ? err.message : "Erro ao salvar", status: "error" });
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  const pendentes = consultas.filter((c) => c.status === "Agendada" || c.status === "Confirmada");
+  const historico  = consultas.filter((c) => c.status === "Concluida" || c.status === "Cancelada");
   const hoje = new Date().toDateString();
-  const hojePendentes = pendentes.filter((c) => new Date(c.dataHora).toDateString() === hoje);
 
   return (
-    <div className="min-h-screen bg-surface">
+    <Box minH="100vh" bg="gray.50">
       {/* Header */}
-      <header className="bg-white border-b border-border sticky top-0 z-10">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-brand-light flex items-center justify-center" aria-hidden="true">
-              <svg viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4 text-brand">
-                <path fillRule="evenodd" d="M10 9a3 3 0 100-6 3 3 0 000 6zm-7 9a7 7 0 1114 0H3z" clipRule="evenodd" />
-              </svg>
-            </div>
-            <div>
-              <p className="font-bold text-ink leading-tight">MedAgenda</p>
-              <p className="text-xs text-ink-muted leading-tight">Painel do médico</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-4">
-            <span className="hidden sm:block text-sm text-ink-muted">Dr(a). <strong className="text-ink">{nome}</strong></span>
-            <button
-              onClick={() => { clear(); router.replace("/login"); }}
-              className="text-sm text-ink-muted hover:text-ink"
-              aria-label="Sair da conta"
-            >
+      <Box bg="white" borderBottomWidth="1px" borderColor="gray.200" position="sticky" top={0} zIndex={10}>
+        <Flex maxW="3xl" mx="auto" px={6} h="64px" align="center" justify="space-between">
+          <HStack spacing={3}>
+            <Box w={8} h={8} borderRadius="lg" bg="brand.50" display="flex" alignItems="center" justifyContent="center">
+              <Text fontSize="lg">🩺</Text>
+            </Box>
+            <Box>
+              <Text fontWeight="bold" color="gray.800" lineHeight="tight">MedAgenda</Text>
+              <Text fontSize="xs" color="gray.500" lineHeight="tight">Painel do médico</Text>
+            </Box>
+          </HStack>
+          <HStack spacing={4}>
+            <Text fontSize="sm" color="gray.500" display={{ base: "none", sm: "block" }}>
+              Dr(a). <Text as="strong" color="gray.800">{nome}</Text>
+            </Text>
+            <Button size="sm" variant="ghost" colorScheme="gray" onClick={() => { clear(); router.replace("/login"); }}>
               Sair
-            </button>
-          </div>
-        </div>
-      </header>
+            </Button>
+          </HStack>
+        </Flex>
+      </Box>
 
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-8">
-        <h1 className="text-xl font-bold text-ink mb-6">Consultas</h1>
+      <Box maxW="3xl" mx="auto" px={6} py={8}>
+        <Heading size="md" mb={6}>Consultas</Heading>
 
-        {/* Resumo do dia */}
+        {/* Stats */}
         {!loading && (
-          <div className="grid grid-cols-3 gap-3 mb-8">
-            <div className="bg-white rounded-2xl border border-border p-4 text-center">
-              <p className="text-2xl font-bold text-ink">{pendentes.length}</p>
-              <p className="text-xs text-ink-muted mt-0.5">Pendentes</p>
-            </div>
-            <div className="bg-white rounded-2xl border border-border p-4 text-center">
-              <p className="text-2xl font-bold text-warn">{hojePendentes.length}</p>
-              <p className="text-xs text-ink-muted mt-0.5">Hoje</p>
-            </div>
-            <div className="bg-white rounded-2xl border border-border p-4 text-center">
-              <p className="text-2xl font-bold text-ok">{consultas.filter(c => c.status === "Concluida").length}</p>
-              <p className="text-xs text-ink-muted mt-0.5">Concluídas</p>
-            </div>
-          </div>
+          <HStack spacing={3} mb={8}>
+            <StatCard label="Pendentes"  value={pendentes.length}   color="gray.800" />
+            <StatCard label="Hoje"       value={pendentes.filter(c => new Date(c.dataHora).toDateString() === hoje).length} color="orange.500" />
+            <StatCard label="Concluídas" value={consultas.filter(c => c.status === "Concluida").length} color="green.600" />
+          </HStack>
         )}
 
-        {error && (
-          <div role="alert" className="mb-6 flex items-center gap-3 bg-crit-light border border-crit/20 text-crit text-sm rounded-xl px-4 py-3">
-            <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="w-5 h-5 shrink-0">
-              <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414z" clipRule="evenodd" />
-            </svg>
-            {error}
-          </div>
-        )}
-
-        {loading && (
-          <div className="space-y-3">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="bg-white rounded-2xl border border-border h-24 animate-pulse" />
-            ))}
-          </div>
-        )}
+        {loading && <Flex justify="center" py={12}><Spinner color="brand.500" size="lg" /></Flex>}
 
         {/* Pendentes */}
         {!loading && pendentes.length > 0 && (
-          <section aria-labelledby="pendentes-heading" className="mb-8">
-            <h2 id="pendentes-heading" className="text-xs font-bold uppercase tracking-widest text-ink-muted mb-3">
+          <Box mb={8}>
+            <Text fontSize="xs" fontWeight="bold" textTransform="uppercase" letterSpacing="wider" color="gray.400" mb={3}>
               Pendentes
-            </h2>
-            <ul className="space-y-3">
+            </Text>
+            <VStack spacing={3} align="stretch">
               {pendentes.map((c) => (
-                <li key={c.id} className="bg-white rounded-2xl border border-border shadow-sm p-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <p className="font-semibold text-ink">{c.paciente}</p>
-                        <StatusBadge status={c.status} />
-                      </div>
-                      <div className="flex items-center gap-4 text-sm text-ink-muted">
-                        <span className="flex items-center gap-1.5">
-                          <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4 text-ink-subtle">
-                            <path fillRule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clipRule="evenodd" />
-                          </svg>
-                          {new Date(c.dataHora).toLocaleDateString("pt-BR", { dateStyle: "short" })}
-                        </span>
-                        <span className="flex items-center gap-1.5">
-                          <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4 text-ink-subtle">
-                            <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-12a1 1 0 10-2 0v4a1 1 0 00.293.707l2.828 2.829a1 1 0 101.415-1.415L11 9.586V6z" clipRule="evenodd" />
-                          </svg>
-                          {new Date(c.dataHora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
-                        </span>
-                      </div>
-                      {c.observacoes && (
-                        <p className="mt-2 text-sm text-ink-muted italic">&ldquo;{c.observacoes}&rdquo;</p>
-                      )}
-                    </div>
-
-                    <div className="flex flex-col gap-2 shrink-0">
-                      {c.status === "Agendada" && (
-                        <button
-                          onClick={() => handleAction(c.id, "confirmar")}
-                          className="min-h-[36px] px-4 text-xs font-semibold text-ok border border-ok/30 bg-ok-light hover:bg-ok hover:text-white rounded-xl transition-colors"
-                        >
-                          Confirmar
-                        </button>
-                      )}
-                      {c.status === "Confirmada" && (
-                        <button
-                          onClick={() => handleAction(c.id, "concluir")}
-                          className="min-h-[36px] px-4 text-xs font-semibold text-brand border border-brand/30 bg-brand-light hover:bg-brand hover:text-white rounded-xl transition-colors"
-                        >
-                          Concluir
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </li>
+                <Card key={c.id} variant="outline">
+                  <CardBody p={5}>
+                    <Flex align="start" justify="space-between" gap={3}>
+                      <Box flex={1}>
+                        <HStack mb={1}>
+                          <Text fontWeight="semibold" color="gray.800">{c.paciente}</Text>
+                          <Badge colorScheme={STATUS[c.status as StatusKey]?.colorScheme ?? "gray"} variant="subtle">
+                            {STATUS[c.status as StatusKey]?.label ?? c.status}
+                          </Badge>
+                        </HStack>
+                        <HStack spacing={4} color="gray.500" fontSize="sm">
+                          <Text>📅 {new Date(c.dataHora).toLocaleDateString("pt-BR")}</Text>
+                          <Text>🕐 {new Date(c.dataHora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</Text>
+                        </HStack>
+                        {c.observacoes && (
+                          <Text mt={2} fontSize="sm" color="gray.500" fontStyle="italic">&ldquo;{c.observacoes}&rdquo;</Text>
+                        )}
+                      </Box>
+                      <VStack spacing={2} align="flex-end" flexShrink={0}>
+                        {c.status === "Agendada" && (
+                          <Button size="sm" colorScheme="green" variant="outline" onClick={() => handleConfirmar(c.id)}>
+                            Confirmar
+                          </Button>
+                        )}
+                        {c.status === "Confirmada" && (
+                          <Button size="sm" colorScheme="brand" onClick={() => abrirProntuario(c)}>
+                            Concluir + Prontuário
+                          </Button>
+                        )}
+                      </VStack>
+                    </Flex>
+                  </CardBody>
+                </Card>
               ))}
-            </ul>
-          </section>
+            </VStack>
+          </Box>
         )}
 
         {/* Histórico */}
         {!loading && historico.length > 0 && (
-          <section aria-labelledby="historico-heading">
-            <h2 id="historico-heading" className="text-xs font-bold uppercase tracking-widest text-ink-muted mb-3">
+          <Box>
+            <Text fontSize="xs" fontWeight="bold" textTransform="uppercase" letterSpacing="wider" color="gray.400" mb={3}>
               Histórico
-            </h2>
-            <ul className="space-y-2">
+            </Text>
+            <VStack spacing={2} align="stretch">
               {historico.map((c) => (
-                <li key={c.id} className="bg-white rounded-2xl border border-border px-5 py-3 flex items-center justify-between gap-3 opacity-60">
-                  <div>
-                    <p className="text-sm font-medium text-ink">{c.paciente}</p>
-                    <p className="text-xs text-ink-muted">
-                      {new Date(c.dataHora).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
-                    </p>
-                  </div>
-                  <StatusBadge status={c.status} />
-                </li>
+                <Card key={c.id} variant="outline" opacity={0.6}>
+                  <CardBody px={5} py={3}>
+                    <Flex align="center" justify="space-between">
+                      <Box>
+                        <Text fontSize="sm" fontWeight="medium" color="gray.700">{c.paciente}</Text>
+                        <Text fontSize="xs" color="gray.400">
+                          {new Date(c.dataHora).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
+                        </Text>
+                      </Box>
+                      <Badge colorScheme={STATUS[c.status as StatusKey]?.colorScheme ?? "gray"} variant="subtle">
+                        {STATUS[c.status as StatusKey]?.label ?? c.status}
+                      </Badge>
+                    </Flex>
+                  </CardBody>
+                </Card>
               ))}
-            </ul>
-          </section>
+            </VStack>
+          </Box>
         )}
+      </Box>
 
-        {!loading && consultas.length === 0 && !error && (
-          <div className="text-center py-20 text-ink-muted">
-            <p className="text-4xl mb-3">📋</p>
-            <p className="font-medium text-ink">Nenhuma consulta atribuída.</p>
-          </div>
-        )}
-      </main>
-    </div>
+      {/* Modal de Prontuário */}
+      <Modal isOpen={isOpen} onClose={onClose} size="lg" scrollBehavior="inside">
+        <ModalOverlay />
+        <ModalContent borderRadius="2xl">
+          <ModalHeader>
+            Registrar Prontuário
+            {consultaAtiva && (
+              <Text fontSize="sm" fontWeight="normal" color="gray.500" mt={0.5}>
+                Paciente: {consultaAtiva.paciente} · {new Date(consultaAtiva.dataHora).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}
+              </Text>
+            )}
+          </ModalHeader>
+          <ModalCloseButton />
+
+          <ModalBody pb={4}>
+            <VStack spacing={5} align="stretch">
+              <Alert status="info" borderRadius="xl" fontSize="sm">
+                <AlertIcon />
+                Ao salvar, a consulta será marcada como <strong>&nbsp;Concluída</strong>.
+              </Alert>
+
+              <FormControl isRequired>
+                <FormLabel fontSize="sm">Diagnóstico</FormLabel>
+                <Textarea
+                  rows={3}
+                  placeholder="Descrição do diagnóstico clínico..."
+                  value={diagnostico}
+                  onChange={(e) => setDiagnostico(e.target.value)}
+                  resize="vertical"
+                />
+              </FormControl>
+
+              <FormControl>
+                <FormLabel fontSize="sm">CID-10</FormLabel>
+                <Input
+                  placeholder="Ex: J11, K21.0"
+                  value={cid}
+                  onChange={(e) => setCid(e.target.value)}
+                  fontFamily="mono"
+                  textTransform="uppercase"
+                  maxLength={10}
+                />
+                <FormHelperText>Código internacional de doenças (opcional)</FormHelperText>
+              </FormControl>
+
+              <FormControl>
+                <FormLabel fontSize="sm">Prescrição</FormLabel>
+                <Textarea
+                  rows={3}
+                  placeholder="Medicamentos, dosagens e posologia..."
+                  value={prescricao}
+                  onChange={(e) => setPrescricao(e.target.value)}
+                  resize="vertical"
+                  fontFamily="mono"
+                />
+              </FormControl>
+
+              <FormControl>
+                <FormLabel fontSize="sm">Observações clínicas</FormLabel>
+                <Textarea
+                  rows={2}
+                  placeholder="Orientações, restrições, acompanhamento..."
+                  value={obsClinicas}
+                  onChange={(e) => setObsClinicas(e.target.value)}
+                  resize="vertical"
+                />
+              </FormControl>
+
+              <FormControl>
+                <FormLabel fontSize="sm">Retorno recomendado</FormLabel>
+                <Input
+                  type="date"
+                  value={retorno}
+                  onChange={(e) => setRetorno(e.target.value)}
+                  min={new Date().toISOString().split("T")[0]}
+                />
+              </FormControl>
+
+              <Divider />
+            </VStack>
+          </ModalBody>
+
+          <ModalFooter gap={3}>
+            <Button variant="ghost" colorScheme="gray" onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button
+              colorScheme="brand"
+              isLoading={salvando}
+              isDisabled={!diagnostico.trim()}
+              onClick={handleConcluir}
+            >
+              Salvar prontuário
+            </Button>
+          </ModalFooter>
+        </ModalContent>
+      </Modal>
+    </Box>
+  );
+}
+
+function StatCard({ label, value, color }: { label: string; value: number; color: string }) {
+  return (
+    <Card flex={1} variant="outline">
+      <CardBody p={4} textAlign="center">
+        <Text fontSize="2xl" fontWeight="bold" color={color}>{value}</Text>
+        <Text fontSize="xs" color="gray.500" mt={0.5}>{label}</Text>
+      </CardBody>
+    </Card>
   );
 }
