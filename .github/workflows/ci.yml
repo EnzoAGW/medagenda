@@ -1,16 +1,10 @@
-name: CI — MedAgenda
+﻿name: CI — MedAgenda
 
 on:
   push:
     branches: [main]
-    paths:
-      - "medagenda/**"
-      - ".github/workflows/ci.yml"
   pull_request:
     branches: [main]
-    paths:
-      - "medagenda/**"
-      - ".github/workflows/ci.yml"
 
 jobs:
   # ── Backend ─────────────────────────────────────────────────────────────────
@@ -19,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: medagenda/back
+        working-directory: back
 
     steps:
       - name: Checkout
@@ -34,7 +28,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ hashFiles('medagenda/back/**/*.csproj') }}
+          key: nuget-${{ hashFiles('back/**/*.csproj') }}
           restore-keys: nuget-
 
       - name: Restore
@@ -49,18 +43,18 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: medagenda/front
+        working-directory: front
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node 20
+      - name: Setup Node 24
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: "npm"
-          cache-dependency-path: medagenda/front/package-lock.json
+          cache-dependency-path: front/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -68,5 +62,4 @@ jobs:
       - name: Type-check & build
         run: npm run build
         env:
-          # desabilita telemetria do Next.js em CI
           NEXT_TELEMETRY_DISABLED: 1

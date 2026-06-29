@@ -1,109 +1,109 @@
 # MedAgenda
 
-Plataforma de agendamento médico com autenticação multi-role, prontuário eletrônico, dashboard analítico e recuperação de senha — construída como produto whitelabel de clínica.
+A full-stack medical scheduling platform with multi-role authentication, electronic medical records, an analytics dashboard, and password recovery — built as a whitelabel clinic product.
 
 ---
 
-## O problema
+## The problem
 
-Clínicas pequenas gerenciam agendamentos por telefone ou planilha — sem controle de conflito, sem visibilidade por papel, sem histórico clínico estruturado. MedAgenda centraliza pacientes, médicos e consultas em um único fluxo autenticado, adicionando prontuário pós-consulta e inteligência analítica ao painel administrativo.
+Small clinics manage appointments over the phone or in spreadsheets — no conflict detection, no role-based visibility, no structured clinical history. MedAgenda centralizes patients, doctors, and appointments in a single authenticated flow, adding post-consultation medical records and analytical intelligence to the admin panel.
 
 ---
 
-## Arquitetura
+## Architecture
 
 ```
 medagenda/
 ├── back/                     # ASP.NET Core 10 — Minimal API
-│   ├── Program.cs            # Todos os endpoints (flat, sem controllers)
-│   ├── Models/               # Entidades EF Core
-│   ├── DTOs/                 # Records de entrada/saída
+│   ├── Program.cs            # All endpoints in a single flat file (no controllers)
+│   ├── Models/               # EF Core entities
+│   ├── DTOs/                 # Input/output records
 │   ├── Data/
-│   │   └── AppDbContext.cs   # DbContext + seed automático
+│   │   └── AppDbContext.cs   # DbContext + automatic seed
 │   └── Migrations/           # EF Core migrations
 │
 ├── front/                    # Next.js 16 (App Router)
 │   ├── app/
-│   │   ├── login/            # Login · Registro · Recuperação de senha
-│   │   ├── consultas/        # Dashboard do paciente + prontuário
-│   │   ├── agendamento/      # Wizard de 4 etapas
-│   │   ├── medico/           # Dashboard do médico + prontuário
-│   │   └── admin/            # Painel admin com dashboard analítico
+│   │   ├── login/            # Login · Registration · Password recovery
+│   │   ├── consultas/        # Patient dashboard + medical records
+│   │   ├── agendamento/      # 4-step scheduling wizard
+│   │   ├── medico/           # Doctor dashboard + record registration
+│   │   └── admin/            # Admin panel with analytics dashboard
 │   ├── store/auth.ts         # Zustand + persist (localStorage)
-│   └── lib/api.ts            # Cliente HTTP tipado
+│   └── lib/api.ts            # Typed HTTP client
 │
 └── .github/workflows/
-    └── ci.yml                # CI paralelo: .NET 10 + Node 20
+    └── ci.yml                # Parallel CI: .NET 10 + Node 20
 ```
 
 ---
 
 ## Tech Stack
 
-| Camada | Tecnologia |
+| Layer | Technology |
 |---|---|
 | Backend | ASP.NET Core 10 · Minimal API |
 | ORM | Entity Framework Core 10 |
-| Banco | SQL Server (LocalDB em dev) |
+| Database | SQL Server (LocalDB in dev) |
 | Auth | JWT Bearer · BCrypt.Net-Next |
 | Frontend | Next.js 16 · TypeScript |
 | UI | Chakra UI v2 · Tailwind CSS 4 |
-| Estado | Zustand (persist middleware) |
+| State | Zustand (persist middleware) |
 | CI/CD | GitHub Actions |
 
 ---
 
-## Funcionalidades
+## Features
 
-### Autenticação
-- Registro e login de **pacientes** (email + senha)
-- Login de **médicos** e **admin** via seed ou cadastro pelo painel
-- JWT com roles `paciente`, `medico`, `admin` — expiração de 7 dias
-- **Recuperação de senha** em 2 etapas: geração de token (TTL 15 min) + redefinição *(fluxo ilustrativo — em produção o token seria enviado por e-mail)*
+### Authentication
+- Patient registration and login (email + password)
+- Doctor and admin login via seed or admin panel registration
+- JWT with roles `paciente`, `medico`, `admin` — 7-day expiration
+- **Password recovery** in 2 steps: token generation (15-min TTL) + reset *(illustrative flow — in production the token would be sent by email)*
 
-### Paciente
-- Visualizar consultas com status em tempo real
-- Agendar em wizard de 4 etapas: especialidade → médico + data → horário → confirmação
-- Cancelar consultas (somente `Agendada`)
-- **Visualizar prontuário** das consultas concluídas (diagnóstico, CID-10, prescrição, retorno)
+### Patient
+- View appointments with real-time status
+- Schedule via a 4-step wizard: specialty → doctor + date → time slot → confirmation
+- Cancel appointments (only when status is `Scheduled`)
+- **View medical records** for completed appointments (diagnosis, ICD-10, prescription, follow-up date)
 
-### Médico
-- Dashboard de consultas pendentes e histórico
-- Confirmar consultas (`Agendada → Confirmada`)
-- **Registrar prontuário** e concluir consulta em operação atômica:
-  - Diagnóstico (obrigatório)
-  - CID-10, Prescrição, Observações clínicas, Retorno recomendado
-- Disponibilidade gerada com base na **duração configurável** por médico (15 / 20 / 30 / 45 / 60 min)
+### Doctor
+- Dashboard with pending appointments and history
+- Confirm appointments (`Scheduled → Confirmed`)
+- **Register medical record** and complete the appointment in a single atomic operation:
+  - Diagnosis (required)
+  - ICD-10, Prescription, Clinical notes, Recommended follow-up
+- Availability generated based on each doctor's **configurable consultation duration** (15 / 20 / 30 / 45 / 60 min)
 
 ### Admin
-- **Dashboard analítico** com:
-  - KPIs: total de consultas, concluídas, pendentes, canceladas e taxa de conclusão
-  - Gráfico de volume diário (últimos 7 dias)
-  - Donut chart de distribuição por status com % de conclusão
-  - Ranking de consultas por especialidade (top 6)
-  - Top 5 médicos por consultas concluídas
-- Cadastrar médicos com duração de consulta (padrão 30 min)
-- Cadastrar especialidades
-- Agendar consultas em nome de pacientes
-- Visão consolidada de todas as consultas
+- **Analytics dashboard** including:
+  - KPIs: total appointments, completed, pending, cancelled, and completion rate
+  - Daily volume chart (last 7 days)
+  - Status distribution donut chart with completion percentage
+  - Appointments by specialty ranking (top 6)
+  - Top 5 doctors by completed appointments
+- Register doctors with configurable consultation duration (default 30 min)
+- Register specialties
+- Schedule appointments on behalf of patients
+- Consolidated view of all appointments
 
-### Regras de negócio
-- **Detecção de conflito**: bloqueia agendamento se o médico já tem consulta no horário
-- **Validação de data**: rejeita agendamentos no passado
-- **State machine de status**: `Agendada → Confirmada → Concluida` / `Agendada → Cancelada`
-- **Prontuário 1:1 com consulta**: unique index em `ConsultaId`, cascade delete, upsert idempotente
-- **Duração real por médico**: `GerarSlots()` usa `DuracaoConsultaMinutos` do banco, não hardcode
+### Business rules
+- **Conflict detection**: blocks scheduling if the doctor already has an appointment at that time
+- **Date validation**: rejects past appointments
+- **Status machine**: `Scheduled → Confirmed → Completed` / `Scheduled → Cancelled`
+- **1:1 medical record with appointment**: unique index on `AppointmentId`, cascade delete, idempotent upsert
+- **Real duration per doctor**: `GenerateSlots()` uses `ConsultationDurationMinutes` from the database, not a hardcoded value
 
 ---
 
-## Rodando localmente
+## Running locally
 
-### Pré-requisitos
+### Prerequisites
 
 - .NET 10 SDK
 - Node.js 20+
-- SQL Server LocalDB (incluso no Visual Studio)
-- `dotnet-ef` instalado globalmente
+- SQL Server LocalDB (included with Visual Studio)
+- `dotnet-ef` installed globally
 
 ```bash
 dotnet tool install --global dotnet-ef
@@ -116,17 +116,17 @@ cd medagenda/back
 dotnet run
 ```
 
-Sobe em `http://localhost:5142`. Na primeira execução o EF Core aplica todas as migrations e executa o seed:
+Starts at `http://localhost:5142`. On first run, EF Core applies all migrations and seeds the database:
 
-| Role | Email | Senha |
+| Role | Email | Password |
 |---|---|---|
 | Admin | admin@medagenda.dev | admin123 |
-| Médico | carlos@medagenda.dev | med123 |
-| Médico | ana@medagenda.dev | med123 |
-| Médico | joao@medagenda.dev | med123 |
-| Paciente | maria@email.com | pac123 |
+| Doctor | carlos@medagenda.dev | med123 |
+| Doctor | ana@medagenda.dev | med123 |
+| Doctor | joao@medagenda.dev | med123 |
+| Patient | maria@email.com | pac123 |
 
-Swagger disponível em `http://localhost:5142/swagger`.
+Swagger available at `http://localhost:5142/swagger`.
 
 ### Frontend
 
@@ -136,7 +136,7 @@ npm install
 npm run dev
 ```
 
-Acesse `http://localhost:3000`. As chamadas `/api/*` são reescritas para `http://localhost:5142/*` via `next.config.ts`.
+Access `http://localhost:3000`. All `/api/*` calls are proxied to `http://localhost:5142/*` via `next.config.ts`.
 
 ---
 
@@ -144,82 +144,82 @@ Acesse `http://localhost:3000`. As chamadas `/api/*` são reescritas para `http:
 
 ### Auth
 
-| Método | Rota | Auth | Descrição |
+| Method | Route | Auth | Description |
 |---|---|---|---|
-| `POST` | `/auth/register` | Público | Cria conta de paciente |
-| `POST` | `/auth/login` | Público | Retorna JWT + role |
-| `POST` | `/auth/forgot-password` | Público | Gera token de recuperação (TTL 15 min) |
-| `POST` | `/auth/reset-password` | Público | Valida token e redefine senha |
+| `POST` | `/auth/register` | Public | Create patient account |
+| `POST` | `/auth/login` | Public | Returns JWT + role |
+| `POST` | `/auth/forgot-password` | Public | Generate recovery token (15-min TTL) |
+| `POST` | `/auth/reset-password` | Public | Validate token and reset password |
 
-### Especialidades e Médicos
+### Specialties & Doctors
 
-| Método | Rota | Auth | Descrição |
+| Method | Route | Auth | Description |
 |---|---|---|---|
-| `GET` | `/especialidades` | Público | Lista especialidades |
-| `GET` | `/medicos?especialidadeId=1` | Público | Lista médicos com duração de consulta |
-| `GET` | `/medicos/{id}/disponibilidade?data=2025-07-10` | Público | Slots livres baseados na duração do médico |
+| `GET` | `/especialidades` | Public | List specialties |
+| `GET` | `/medicos?especialidadeId=1` | Public | List doctors with consultation duration |
+| `GET` | `/medicos/{id}/disponibilidade?data=2025-07-10` | Public | Available slots based on doctor's duration |
 
-### Consultas — Paciente
+### Appointments — Patient
 
-| Método | Rota | Auth | Descrição |
+| Method | Route | Auth | Description |
 |---|---|---|---|
-| `GET` | `/consultas` | `paciente` | Consultas do paciente logado |
-| `POST` | `/consultas` | `paciente` | Agendar consulta |
-| `DELETE` | `/consultas/{id}` | `paciente` | Cancelar consulta |
-| `GET` | `/consultas/{id}/prontuario` | `paciente` | Visualizar prontuário da consulta |
+| `GET` | `/consultas` | `paciente` | Appointments for the logged-in patient |
+| `POST` | `/consultas` | `paciente` | Schedule an appointment |
+| `DELETE` | `/consultas/{id}` | `paciente` | Cancel an appointment |
+| `GET` | `/consultas/{id}/prontuario` | `paciente` | View medical record |
 
-### Consultas — Médico
+### Appointments — Doctor
 
-| Método | Rota | Auth | Descrição |
+| Method | Route | Auth | Description |
 |---|---|---|---|
-| `GET` | `/medico/consultas` | `medico` | Consultas atribuídas ao médico logado |
-| `PUT` | `/consultas/{id}/confirmar` | `medico`, `admin` | Confirmar consulta |
-| `POST` | `/consultas/{id}/prontuario` | `medico`, `admin` | Registrar prontuário e concluir consulta |
-| `GET` | `/consultas/{id}/prontuario` | `medico`, `admin` | Visualizar prontuário |
+| `GET` | `/medico/consultas` | `medico` | Appointments assigned to the logged-in doctor |
+| `PUT` | `/consultas/{id}/confirmar` | `medico`, `admin` | Confirm appointment |
+| `POST` | `/consultas/{id}/prontuario` | `medico`, `admin` | Register medical record and complete appointment |
+| `GET` | `/consultas/{id}/prontuario` | `medico`, `admin` | View medical record |
 
 ### Admin
 
-| Método | Rota | Auth | Descrição |
+| Method | Route | Auth | Description |
 |---|---|---|---|
-| `GET` | `/admin/dashboard` | `admin` | KPIs, gráficos e rankings |
-| `GET` | `/admin/consultas` | `admin` | Todas as consultas |
-| `POST` | `/admin/consultas` | `admin` | Agendar em nome de paciente |
-| `GET` | `/admin/pacientes` | `admin` | Lista todos os pacientes |
-| `POST` | `/admin/medicos` | `admin` | Cadastrar médico com duração de consulta |
-| `POST` | `/admin/especialidades` | `admin` | Cadastrar especialidade |
+| `GET` | `/admin/dashboard` | `admin` | KPIs, charts and rankings |
+| `GET` | `/admin/consultas` | `admin` | All appointments |
+| `POST` | `/admin/consultas` | `admin` | Schedule on behalf of a patient |
+| `GET` | `/admin/pacientes` | `admin` | List all patients |
+| `POST` | `/admin/medicos` | `admin` | Register doctor with consultation duration |
+| `POST` | `/admin/especialidades` | `admin` | Register specialty |
 
 ---
 
-## Modelo de dados
+## Data model
 
 ```
-Especialidade       Medico                    Paciente
-─────────────       ──────                    ────────
-Id                  Id                        Id
-Nome                Nome                      Nome
-                    CRM (unique)              Email (unique)
-                    Email                     SenhaHash
+Especialidade       Medico                        Paciente
+─────────────       ──────                        ────────
+Id                  Id                            Id
+Nome                Nome                          Nome
+                    CRM (unique)                  Email (unique)
+                    Email                         SenhaHash
                     SenhaHash
                     DuracaoConsultaMinutos
                     EspecialidadeId ──► Especialidade
 
-Consulta                              Prontuario
-────────                              ──────────
-Id                                    Id
-PacienteId ──► Paciente               ConsultaId (unique) ──► Consulta
-MedicoId   ──► Medico                 Diagnostico (obrigatório)
-DataHora                              CID
-Status                                Prescricao
-Observacoes                           Observacoes
-CriadoEm                              RetornoRecomendado
-Prontuario ◄── (1:1, cascade)         CriadoEm · AtualizadoEm
+Consulta                                  Prontuario
+────────                                  ──────────
+Id                                        Id
+PacienteId ──► Paciente                   ConsultaId (unique) ──► Consulta
+MedicoId   ──► Medico                     Diagnostico (required)
+DataHora                                  CID
+Status                                    Prescricao
+Observacoes                               Observacoes
+CriadoEm                                  RetornoRecomendado
+Prontuario ◄── (1:1, cascade delete)      CriadoEm · AtualizadoEm
 ```
 
 ---
 
 ## CI/CD
 
-GitHub Actions com dois jobs paralelos acionados em push/PR para `main` quando há mudanças em `medagenda/**`:
+GitHub Actions with two parallel jobs triggered on push/PR to `main` when files under `medagenda/**` change:
 
 ```yaml
 backend:  .NET 10 · restore → build Release
@@ -228,14 +228,14 @@ frontend: Node 20 · npm ci → next build
 
 ---
 
-## Decisões técnicas
+## Technical decisions
 
-| Decisão | Motivo |
+| Decision | Reason |
 |---|---|
-| Minimal API flat em `Program.cs` | Elimina abstrações desnecessárias; toda a lógica rastreável em um arquivo |
-| `MapInboundClaims = false` | Evita que o middleware renomeie `role` para a URI longa do WS-Federation |
-| Prontuário 1:1 com unique index | Garante integridade sem validação em código; upsert idempotente via EF |
-| Slot gerado no servidor | Consistência de fuso e prevenção de race condition no cliente |
-| `resetCSS={false}` no ChakraProvider | Evita hydration mismatch no Next.js 16 causado pelo GlobalStyle injetado inline no SSR |
-| Recuperação de senha in-memory | Escopo de portfólio: sem dependência de serviço de e-mail; token retornado no body com aviso de demo |
-| Zustand `persist` | Sessão sobrevive a refresh sem round-trip ao servidor |
+| Flat Minimal API in `Program.cs` | Eliminates unnecessary abstraction layers; all logic is traceable in a single file |
+| `MapInboundClaims = false` | Prevents the middleware from renaming `role` to the long WS-Federation URI, which breaks authorization |
+| 1:1 medical record with unique index | Database-level integrity without application-layer validation; upsert stays idempotent |
+| Slots generated server-side | Timezone consistency and prevention of client-side race conditions |
+| `resetCSS={false}` on ChakraProvider | Prevents hydration mismatch on Next.js 16 caused by `GlobalStyle` injecting `<style>` tags inline during SSR |
+| In-memory password recovery | Portfolio scope: no email service dependency; token returned in the response body with a clear demo warning |
+| Zustand `persist` | Session survives page refresh without a server round-trip |
